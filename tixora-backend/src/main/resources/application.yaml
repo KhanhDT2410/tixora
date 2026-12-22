@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: tixora-backend
+
+  datasource:
+    url: jdbc:postgresql://localhost:5433/tixora_db
+    username: tixora
+    password: 123
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true

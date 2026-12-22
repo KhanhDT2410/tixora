@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: tixora-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tixora_db
+      POSTGRES_USER: tixora
+      POSTGRES_PASSWORD: 123
+    ports:
+      - "5433:5432"
+    volumes:
+      - tixora_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  tixora_postgres_data:
