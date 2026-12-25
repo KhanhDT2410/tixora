@@ -1,6 +1,6 @@
 # Tixora
 
-Tixora is an event ticket booking assessment project. It demonstrates a Spring Boot monolith, a React single page application, Keycloak login, PostgreSQL inventory, Redis public-read caching, and RabbitMQ booking notifications.
+Tixora is an event ticket booking project. It demonstrates a Spring Boot monolith, a React single page application, Keycloak login, PostgreSQL inventory, Redis public-read caching, and RabbitMQ booking notifications.
 
 ## Stack and layout
 
