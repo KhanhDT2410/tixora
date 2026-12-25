@@ -3,11 +3,61 @@ spring:
     name: tixora-backend
 
   datasource:
-    url: jdbc:postgresql://localhost:5433/tixora_db
-    username: tixora
-    password: 123
+    url: "${TIXORA_DB_URL:jdbc:postgresql://${TIXORA_DB_HOST:localhost}:${TIXORA_DB_PORT:${POSTGRES_HOST_PORT:5433}}/tixora_app}"
+    username: ${TIXORA_DB_USER:tixora_app}
+    password: ${TIXORA_DB_PASSWORD}
 
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: false
+
+  data:
+    redis:
+      host: ${TIXORA_REDIS_HOST:localhost}
+      port: ${REDIS_HOST_PORT:6379}
+      connect-timeout: 500ms
+      timeout: 500ms
+
+  rabbitmq:
+    host: ${TIXORA_RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_HOST_PORT:5672}
+    username: ${TIXORA_RABBITMQ_USER:tixora_local}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: ${TIXORA_RABBITMQ_VHOST:tixora}
+    connection-timeout: 2s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        missing-queues-fatal: false
+        default-requeue-rejected: false
+
+  task:
+    scheduling:
+      pool:
+        size: 2
+
+server:
+  port: ${TIXORA_SERVER_PORT:${BACKEND_HOST_PORT:8080}}
+
+tixora:
+  cache:
+    ttl-seconds: ${TIXORA_CACHE_TTL_SECONDS:30}
+  outbox:
+    interval-ms: ${TIXORA_OUTBOX_INTERVAL_MS:2000}
+    batch-size: ${TIXORA_OUTBOX_BATCH_SIZE:100}
+  database:
+    lock-timeout-ms: ${TIXORA_DB_LOCK_TIMEOUT_MS:3000}
+  security:
+    issuer-uri: "${TIXORA_JWT_ISSUER_URI:http://localhost:${KEYCLOAK_HOST_PORT:8081}/realms/tixora}"
+    jwk-set-uri: "${TIXORA_JWT_JWK_SET_URI:${tixora.security.issuer-uri}/protocol/openid-connect/certs}"
+    web-origin: "${TIXORA_WEB_ORIGIN:http://localhost:${REACT_HOST_PORT:5173}}"
+
+  booking:
+    reservation-seconds: ${TIXORA_RESERVATION_SECONDS:300}
+    expiry-interval-ms: ${TIXORA_EXPIRY_INTERVAL_MS:10000}
+    expiry-batch-size: ${TIXORA_EXPIRY_BATCH_SIZE:100}

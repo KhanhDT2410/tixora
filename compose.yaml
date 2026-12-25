@@ -1,0 +1,146 @@
+name: tixora
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17.12}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in .env}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: --auth-local=trust --auth-host=scram-sha-256
+      TIXORA_DB_PASSWORD: ${TIXORA_DB_PASSWORD:?Set TIXORA_DB_PASSWORD in .env}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - postgres_phase1:/var/lib/postgresql/data
+      - ./infra/postgres/01-init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$TIXORA_DB_PASSWORD" psql -XAtw -h 127.0.0.1 -U tixora_app -d tixora_app -v ON_ERROR_STOP=1 -c 'SELECT 1' &&
+          PGPASSWORD="$$KEYCLOAK_DB_PASSWORD" psql -XAtw -h 127.0.0.1 -U keycloak_app -d keycloak -v ON_ERROR_STOP=1 -c 'SELECT 1'
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.4}
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak_app
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD in .env}
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_HOST_PORT:-8081}
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_MANAGEMENT_HEALTH_ENABLED: "true"
+      KC_HTTP_MANAGEMENT_SCHEME: http
+      KC_HTTP_MANAGEMENT_PORT: "9000"
+      KC_BOOTSTRAP_ADMIN_USERNAME: keycloak-local-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_PASSWORD:?Set KEYCLOAK_BOOTSTRAP_PASSWORD in .env}
+      TIXORA_WEB_ORIGIN: http://localhost:${REACT_HOST_PORT:-5173}
+      TIXORA_ADMIN_PASSWORD: ${TIXORA_ADMIN_PASSWORD:?Set TIXORA_ADMIN_PASSWORD in .env}
+      TIXORA_USER_ONE_PASSWORD: ${TIXORA_USER_ONE_PASSWORD:?Set TIXORA_USER_ONE_PASSWORD in .env}
+      TIXORA_USER_TWO_PASSWORD: ${TIXORA_USER_TWO_PASSWORD:?Set TIXORA_USER_TWO_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${KEYCLOAK_HOST_PORT:-8081}:8080"
+    volumes:
+      - ./infra/keycloak/tixora-realm.json:/opt/keycloak/data/import/tixora-realm.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000;
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r status <&3;
+          [[ "$$status" == "HTTP/1.1 200 "* ]]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:7.4.10-alpine}
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", 'test "$$(redis-cli --raw ping)" = PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4.2.9-management}
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: tixora_local
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_DEFAULT_VHOST: tixora
+    ports:
+      - "127.0.0.1:${RABBITMQ_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_HOST_PORT:-15672}:15672"
+    volumes:
+      - type: volume
+        source: rabbitmq_phase1
+        target: /var/lib/rabbitmq
+        volume:
+          nocopy: true
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_port_connectivity"]
+      interval: 10s
+      timeout: 15s
+      retries: 12
+      start_period: 20s
+
+  backend:
+    build: ./tixora-backend
+    environment:
+      TIXORA_DB_URL: jdbc:postgresql://postgres:5432/tixora_app
+      TIXORA_DB_PASSWORD: ${TIXORA_DB_PASSWORD:?Set TIXORA_DB_PASSWORD in .env}
+      TIXORA_SERVER_PORT: "8080"
+      TIXORA_REDIS_HOST: redis
+      REDIS_HOST_PORT: "6379"
+      TIXORA_RABBITMQ_HOST: rabbitmq
+      RABBITMQ_HOST_PORT: "5672"
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      TIXORA_JWT_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8081}/realms/tixora
+      TIXORA_JWT_JWK_SET_URI: http://keycloak:8080/realms/tixora/protocol/openid-connect/certs
+      TIXORA_WEB_ORIGIN: http://localhost:${REACT_HOST_PORT:-5173}
+    ports:
+      - "127.0.0.1:${BACKEND_HOST_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/api/v1/events?size=1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./tixora-frontend
+      args:
+        VITE_API_URL: http://localhost:${BACKEND_HOST_PORT:-8080}/api/v1
+        VITE_KEYCLOAK_URL: http://localhost:${KEYCLOAK_HOST_PORT:-8081}
+    ports:
+      - "127.0.0.1:${REACT_HOST_PORT:-5173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  postgres_phase1:
+  rabbitmq_phase1:

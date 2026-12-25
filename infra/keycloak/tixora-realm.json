@@ -1,0 +1,85 @@
+{
+  "realm": "tixora",
+  "enabled": true,
+  "registrationAllowed": true,
+  "sslRequired": "external",
+  "roles": {
+    "realm": [
+      { "name": "USER" },
+      { "name": "ADMIN" },
+      {
+        "name": "default-roles-tixora",
+        "composite": true,
+        "composites": { "realm": ["USER"] }
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-tixora",
+    "composite": true,
+    "clientRole": false
+  },
+  "clients": [
+    {
+      "clientId": "tixora-web",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${TIXORA_WEB_ORIGIN}/auth/callback"],
+      "webOrigins": ["${TIXORA_WEB_ORIGIN}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${TIXORA_WEB_ORIGIN}/"
+      },
+      "protocolMappers": [
+        {
+          "name": "tixora-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "tixora-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "tixora-admin",
+      "enabled": true,
+      "firstName": "Tixora",
+      "lastName": "Admin",
+      "email": "admin@example.test",
+      "emailVerified": true,
+      "realmRoles": ["ADMIN"],
+      "credentials": [{ "type": "password", "value": "${TIXORA_ADMIN_PASSWORD}", "temporary": false }]
+    },
+    {
+      "username": "tixora-user-one",
+      "enabled": true,
+      "firstName": "Test",
+      "lastName": "One",
+      "email": "user-one@example.test",
+      "emailVerified": true,
+      "realmRoles": ["USER"],
+      "credentials": [{ "type": "password", "value": "${TIXORA_USER_ONE_PASSWORD}", "temporary": false }]
+    },
+    {
+      "username": "tixora-user-two",
+      "enabled": true,
+      "firstName": "Test",
+      "lastName": "Two",
+      "email": "user-two@example.test",
+      "emailVerified": true,
+      "realmRoles": ["USER"],
+      "credentials": [{ "type": "password", "value": "${TIXORA_USER_TWO_PASSWORD}", "temporary": false }]
+    }
+  ]
+}

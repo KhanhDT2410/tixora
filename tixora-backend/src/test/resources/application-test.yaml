@@ -1,0 +1,27 @@
+# No application database fallback: all test runs require isolated credentials.
+spring:
+  datasource:
+    url: ${TIXORA_TEST_DB_URL}
+    username: ${TIXORA_TEST_DB_USER}
+    password: ${TIXORA_TEST_DB_PASSWORD}
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  data:
+    redis:
+      port: ${TIXORA_TEST_REDIS_PORT}
+  rabbitmq:
+    port: ${TIXORA_TEST_RABBIT_PORT}
+    username: tixora_test
+    password: ${TIXORA_TEST_RABBIT_PASSWORD}
+    virtual-host: /
+    listener:
+      simple:
+        auto-startup: false
+
+tixora:
+  outbox:
+    scheduling-enabled: false
