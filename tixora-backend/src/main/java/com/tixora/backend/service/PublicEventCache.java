@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -30,6 +31,8 @@ public class PublicEventCache {
     private final StringRedisTemplate redis;
     private final JsonMapper json;
     private final Duration ttl;
+    // The application runs in one JVM. Each committed change fences older cache fills.
+    private final AtomicLong generation = new AtomicLong();
 
     public PublicEventCache(EventService events, StringRedisTemplate redis, JsonMapper json,
             @Value("${tixora.cache.ttl-seconds:30}") int ttlSeconds) {
@@ -68,9 +71,13 @@ public class PublicEventCache {
             log.debug("Public event cache read failed: {}", failure.getClass().getSimpleName());
         }
 
+        long before = generation.get();
         T result = load.get();
+        if (generation.get() != before) return result;
         try {
             redis.opsForValue().set(key, json.writeValueAsString(result), ttl);
+            // A commit can also race with the Redis write itself.
+            if (generation.get() != before) redis.unlink(key);
         } catch (DataAccessException | JacksonException failure) {
             log.debug("Public event cache write failed: {}", failure.getClass().getSimpleName());
         }
@@ -79,6 +86,7 @@ public class PublicEventCache {
 
     @TransactionalEventListener
     public void invalidate(EventChanged change) {
+        generation.incrementAndGet();
         try {
             redis.unlink(DETAIL + change.eventId());
             try (var cursor = redis.scan(ScanOptions.scanOptions().match(LIST + "*").count(100).build())) {

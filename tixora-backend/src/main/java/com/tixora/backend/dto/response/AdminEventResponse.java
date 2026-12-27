@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 public record AdminEventResponse(
         @Schema(example = "42") String id,
+        long version,
         String name,
         String description,
         String location,

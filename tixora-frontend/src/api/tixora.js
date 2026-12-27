@@ -24,6 +24,6 @@ export const getTickets = (page, size, signal) =>
 export const getAdminEvent = (id, signal) => protectedRequest('/admin/events/' + pathId(id), { signal })
 export const getInventory = (id, signal) =>
   protectedRequest('/admin/events/' + pathId(id) + '/inventory', { signal })
-export const saveEvent = (id, body) => id
-  ? protectedRequest('/admin/events/' + pathId(id), { method: 'PUT', body })
+export const saveEvent = (id, body, version) => id
+  ? protectedRequest('/admin/events/' + pathId(id) + '?version=' + version, { method: 'PUT', body })
   : protectedRequest('/admin/events', { method: 'POST', body })

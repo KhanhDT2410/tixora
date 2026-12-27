@@ -1,5 +1,8 @@
 package com.tixora.backend.controller;
 
+import java.time.Clock;
+
+import jakarta.servlet.http.HttpServletResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.constraints.Max;
@@ -21,13 +24,17 @@ import com.tixora.backend.service.PublicEventCache;
 public class EventController {
     private final PublicEventCache events;
 
-    public EventController(PublicEventCache events) {
+    private final Clock clock;
+
+    public EventController(PublicEventCache events, Clock clock) {
+        this.clock = clock;
         this.events = events;
     }
 
     @GetMapping
     @Operation(summary = "Browse public events", description = "Sorted by start time, then numeric event ID.")
     public EventPageResponse list(
+            HttpServletResponse response,
             @Parameter(description = "Literal case-insensitive name substring, up to 200 characters after trimming.")
             @RequestParam(required = false) String q,
             @Parameter(description = "Zero-based page number.", example = "0")
@@ -35,13 +42,18 @@ public class EventController {
             @Parameter(description = "Page size from 1 to 100.", example = "10")
             @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size
     ) {
-        return events.list(q, page, size);
+        var pageData = events.list(q, page, size);
+        response.setHeader("X-Server-Time", clock.instant().toString());
+        return pageData;
     }
 
     @GetMapping("/{eventId}")
     @Operation(summary = "Read a public event")
-    public EventDetailResponse detail(@Parameter(example = "42") @PathVariable String eventId) {
-        return events.detail(parseEventId(eventId));
+    public EventDetailResponse detail(@Parameter(example = "42") @PathVariable String eventId,
+            HttpServletResponse response) {
+        var event = events.detail(parseEventId(eventId));
+        response.setHeader("X-Server-Time", clock.instant().toString());
+        return event;
     }
 
     static long parseEventId(String value) {

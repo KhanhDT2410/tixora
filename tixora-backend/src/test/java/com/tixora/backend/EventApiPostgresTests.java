@@ -143,7 +143,7 @@ class EventApiPostgresTests {
         mvc.perform(get(PUBLIC_EVENTS + "/9223372036854775807")).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
 
-        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "0").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("Updated", "350000", 7, futureStart())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Updated"))
@@ -197,7 +197,7 @@ class EventApiPostgresTests {
                 .andReturn();
         String id = json.readTree(created.getResponse().getContentAsString()).get("id").stringValue();
 
-        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "0").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of(
                                 "name", "  Trimmed Event  ",
@@ -242,7 +242,7 @@ class EventApiPostgresTests {
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("startsAt"));
 
         String id = createEvent("StartTimeRules", "100");
-        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "0").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("StartTimeRules", "100", 10, past)))
                 .andExpect(status().isBadRequest())
@@ -250,7 +250,7 @@ class EventApiPostgresTests {
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("startsAt"));
 
         Instant laterFuture = futureStart().plusSeconds(86400);
-        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "0").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("StartTimeRules", "100", 10, laterFuture)))
                 .andExpect(status().isOk())
@@ -259,21 +259,21 @@ class EventApiPostgresTests {
         Instant startedAt = Instant.now().minusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         jdbc.update("UPDATE events SET starts_at = ? WHERE id = ?", Timestamp.from(startedAt), Long.parseLong(id));
 
-        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "1").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("StartedRenamed", "150", 10, startedAt)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("StartedRenamed"))
                 .andExpect(jsonPath("$.startsAt").value(startedAt.toString()));
 
-        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "2").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("StartedMoveFuture", "150", 10, futureStart())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("startsAt"));
 
-        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "2").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("StartedMovePast", "150", 10, startedAt.minusSeconds(60))))
                 .andExpect(status().isBadRequest())
@@ -294,7 +294,7 @@ class EventApiPostgresTests {
                 .andReturn();
         String reservationId = json.readTree(created.getResponse().getContentAsString()).get("id").stringValue();
 
-        mvc.perform(put(ADMIN_EVENTS + "/" + eventId).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + eventId).param("version", "0").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("PriceSnapshot", "500000", 10, futureStart())))
                 .andExpect(status().isOk())
@@ -323,10 +323,10 @@ class EventApiPostgresTests {
                 .andExpect(status().isOk()).andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.soldQuantity").value(2)).andExpect(jsonPath("$.heldQuantity").value(3))
                 .andExpect(jsonPath("$.remainingQuantity").value(5));
-        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "0").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON).content(body("Inventory", "100", 4, futureStart())))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CAPACITY_BELOW_ALLOCATED"));
-        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "0").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON).content(body("Inventory", "100", 5, futureStart())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.remainingQuantity").value(0));
 
@@ -337,7 +337,7 @@ class EventApiPostgresTests {
                 try (var locked = statement.executeQuery()) {
                     assertThat(locked.next()).isTrue();
                 }
-                mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                mvc.perform(put(ADMIN_EVENTS + "/" + id).param("version", "1").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                                 .contentType(MediaType.APPLICATION_JSON).content(body("Contention", "100", 10, futureStart())))
                         .andExpect(status().isServiceUnavailable())
                         .andExpect(jsonPath("$.code").value("BOOKING_CONTENTION"))
@@ -540,7 +540,7 @@ class EventApiPostgresTests {
                 .andExpect(jsonPath("$.size").value(1))
                 .andExpect(jsonPath("$.hasNext").value(true));
 
-        mvc.perform(put(ADMIN_EVENTS + "/" + firstId).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+        mvc.perform(put(ADMIN_EVENTS + "/" + firstId).param("version", "0").header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("Admin %_ " + marker + " Updated", "400000", 12, futureStart())))
                 .andExpect(status().isOk());
@@ -573,6 +573,53 @@ class EventApiPostgresTests {
                 .andExpect(jsonPath("$.paths['/api/v1/admin/events'].post.responses['201']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/admin/events/{eventId}'].put.responses['503']").exists());
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
+    void staleEditCannotOverwriteNewPrice() throws Exception {
+        String path = ADMIN_EVENTS + "/" + createEvent("Original", "100");
+        String admin = token("ADMIN");
+        mvc.perform(put(path).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("Missing", "100", 10, futureStart())))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(path).param("version", "0").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("New", "200", 10, futureStart())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+        mvc.perform(put(path).param("version", "0").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("Old", "100", 10, futureStart())))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVENT_VERSION_CONFLICT"));
+        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(jsonPath("$.ticketPriceVnd").value("200"));
+    }
+
+    @Test
+    void rejectsNulBeforeDatabaseAccess() throws Exception {
+        for (String path : List.of(PUBLIC_EVENTS, ADMIN_EVENTS)) {
+            mvc.perform(get(path).param("q", "a\0b").header(HttpHeaders.AUTHORIZATION, token("ADMIN")))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("q"));
+        }
+        mvc.perform(post(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body("a\0b", "100", 1, futureStart())))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("name"));
+    }
+
+    @Test
+    void largeHistoryOffsetsReturnEmptyPages() throws Exception {
+        for (String path : List.of("/api/v1/me/reservations", "/api/v1/me/tickets")) {
+            mvc.perform(get(path).param("page", "2147483647").header(HttpHeaders.AUTHORIZATION, token("USER")))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty())
+                    .andExpect(jsonPath("$.hasNext").value(false));
+        }
+    }
+
+    @Test
+    void publicReadsIncludeServerTimeEvenOnCacheHits() throws Exception {
+        String id = createEvent("Clock", "100");
+        for (String path : List.of(PUBLIC_EVENTS, PUBLIC_EVENTS + "/" + id)) {
+            for (int i = 0; i < 2; i++) {
+                mvc.perform(get(path)).andExpect(status().isOk()).andExpect(header().exists("X-Server-Time"));
+            }
+        }
     }
 
     private String createEvent(String name, String price) throws Exception {

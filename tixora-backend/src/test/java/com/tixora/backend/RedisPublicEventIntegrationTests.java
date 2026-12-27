@@ -64,7 +64,7 @@ class RedisPublicEventIntegrationTests {
         warm(eventId, name, 3);
 
         transaction.executeWithoutResult(status -> {
-            events.update(eventId, event(name + " rolled back", 5));
+            events.update(eventId, 0, event(name + " rolled back", 5));
             status.setRollbackOnly();
         });
         assertThat(redis.hasKey(DETAIL + id)).isTrue();
@@ -72,7 +72,7 @@ class RedisPublicEventIntegrationTests {
         assertThat(cache.detail(eventId).name()).isEqualTo(name);
 
         transaction.executeWithoutResult(status -> {
-            events.update(eventId, event(name + " changed", 4));
+            events.update(eventId, 0, event(name + " changed", 4));
             assertThat(redis.hasKey(DETAIL + id)).isTrue();
             assertThat(redis.keys(LIST + "*")).hasSize(1);
         });

@@ -38,6 +38,24 @@ The original assessment brief is preserved at [ASSESSMENT_BRIEF.md](ASSESSMENT_B
 - This task adds owner-requested availability and reservation-recovery behavior without changing the preserved assessment brief or adding schema migrations/dependencies.
 - No functional scope change is planned. See [Testing](TESTING.md) for repeatable commands and known failure semantics and [DEMO](DEMO.md) for the reviewer walkthrough.
 
+## Review fixes (2026-12-27)
+
+- BUG-01. Admin saves require the version from the last read or save. An outdated form receives HTTP 409 and offers an explicit reload. Deploy the updated SPA and API together.
+- BUG-02. A generation check prevents overlapping cache fills from leaving stale keys after invalidation in the single-instance deployment.
+- BUG-03 and BUG-04. Oversized history offsets return empty pages. Search and event text reject NUL with HTTP 400.
+- BUG-05. Flyway V2 adds the event version and guards ticket writes and confirmed allocations. Inconsistent existing ticket history stops migration for inspection. Payment flushes confirmation before inserting tickets within the same transaction.
+- BUG-06. The event page offers a My Reservations link and an explicit hold check after an ambiguous request. A failed check keeps submission blocked. An active hold leads to My Reservations. No automatic retry occurs.
+- BUG-07 and BUG-08. Public polling waits ten seconds after completion. Public pages use the fresh server timestamp and elapsed browser time for the start cutoff.
+- BUG-09. Normalizing omitted seconds preserves an unchanged admin timestamp including microseconds.
+
+All 41 backend tests passed on JDK 21 with isolated PostgreSQL, Redis and RabbitMQ resources, including the V2 migration on an empty database. No tests were skipped. The frontend production build passed. Edge headless checks passed with mocked API and identity responses. See [Testing](TESTING.md) for reproduction. A live upgrade of the existing Compose database and full Keycloak browser walkthrough were outside this isolated verification.
+
+## Isolated Docker verification (2026-12-27)
+
+Both application images built successfully. All 41 backend tests and the Edge regression page passed. A separate Compose project with empty volumes exposed a RabbitMQ startup failure caused by a root-owned Erlang cookie. The health probe now waits for the cookie and runs diagnostics as rabbitmq. A second fresh RabbitMQ volume passed startup and showed cookie owner rabbitmq with mode 0400.
+
+After replacing the failed broker, Compose readiness passed for the isolated stack. Flyway applied V1 and V2. HTTP checks passed for the SPA, history fallback, JavaScript bundle, public API, server time, CORS, NUL rejection, protected endpoints without authentication, Swagger, the required update version and Keycloak discovery. The original running stack remains on V1. A full authenticated booking on the new images is still pending.
+
 ## Known limits and remaining evidence
 
 - The payment action simulates confirmation; it does not charge a payment method. Notification delivery is represented by a consumer log.

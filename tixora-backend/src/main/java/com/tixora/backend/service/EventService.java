@@ -52,9 +52,7 @@ public class EventService {
     @Transactional(readOnly = true)
     public EventPageResponse list(String query, int page, int size) {
         String search = query == null ? "" : query.strip();
-        if (search.length() > 200) {
-            throw ApiException.invalidField("q", "Search text must not exceed 200 characters.");
-        }
+        validateSearch(search);
         PageRequest pageable = PageRequest.of(page, size);
         if (pageable.getOffset() > Integer.MAX_VALUE && pageable.getOffset() >= events.count()) {
             return new EventPageResponse(List.of(), page, size, false);
@@ -87,9 +85,7 @@ public class EventService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminEventPageResponse adminList(String query, int page, int size) {
         String search = query == null ? "" : query.strip();
-        if (search.length() > 200) {
-            throw ApiException.invalidField("q", "Search text must not exceed 200 characters.");
-        }
+        validateSearch(search);
         Instant now = serverTime();
         PageRequest pageable = PageRequest.of(page, size);
         if (pageable.getOffset() > Integer.MAX_VALUE && pageable.getOffset() >= events.count()) {
@@ -139,10 +135,13 @@ public class EventService {
     }
 
     @Transactional
-    public AdminEventResponse update(long eventId, EventWriteRequest request) {
+    public AdminEventResponse update(long eventId, long version, EventWriteRequest request) {
         Instant startsAt = parseStart(request).truncatedTo(ChronoUnit.MICROS);
         events.setTransactionLockTimeout(lockTimeout);
         Event event = events.findLockedById(eventId).orElseThrow(() -> new ApiException(ApiErrorCode.EVENT_NOT_FOUND));
+        if (event.getVersion() != version) {
+            throw new ApiException(ApiErrorCode.EVENT_VERSION_CONFLICT);
+        }
         Instant now = serverTime();
         Instant currentStart = event.getStartsAt().truncatedTo(ChronoUnit.MICROS);
         if (!startsAt.equals(currentStart)) {
@@ -162,8 +161,18 @@ public class EventService {
         }
         event.updateDetails(request.name(), request.description(), request.location(), startsAt,
                 price(request), request.totalCapacity(), now);
+        events.flush(); // Include the new JPA version in the response.
         changes.publishEvent(new EventChanged(eventId));
         return adminResponse(event, event.getTotalCapacity(), sold, held);
+    }
+
+    private static void validateSearch(String search) {
+        if (search.indexOf(0) >= 0) {
+            throw ApiException.invalidField("q", "Search text cannot contain NUL characters.");
+        }
+        if (search.length() > 200) {
+            throw ApiException.invalidField("q", "Search text must not exceed 200 characters.");
+        }
     }
 
     private Event findEvent(long eventId) {
@@ -176,7 +185,7 @@ public class EventService {
     }
 
     private static AdminEventResponse adminResponse(Event event, int capacity, long sold, long held) {
-        return new AdminEventResponse(event.getId().toString(), event.getName(), event.getDescription(),
+        return new AdminEventResponse(event.getId().toString(), event.getVersion(), event.getName(), event.getDescription(),
                 event.getLocation(), event.getStartsAt(), event.getTicketPriceVnd().toPlainString(),
                 capacity, sold, held, capacity - sold - held);
     }

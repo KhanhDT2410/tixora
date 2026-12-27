@@ -11,6 +11,7 @@ public enum ApiErrorCode {
     FORBIDDEN(HttpStatus.FORBIDDEN, "You do not have permission to perform this action."),
     EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "The event was not found."),
     RESERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "The reservation was not found."),
+    EVENT_VERSION_CONFLICT(HttpStatus.CONFLICT, "Another edit was saved. Reload the event and review the changes before saving."),
     EVENT_STARTED(HttpStatus.CONFLICT, "The event has started."),
     INSUFFICIENT_INVENTORY(HttpStatus.CONFLICT, "There are not enough tickets remaining for this request."),
     TICKET_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "The four-ticket limit would be exceeded."),

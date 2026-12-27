@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { getEvent, reserve } from '../api/tixora'
+import { getEvent, getReservations, reserve } from '../api/tixora'
 import { useAuth } from '../auth/AuthContext'
 import { ErrorMessage, Feedback } from '../components/Feedback'
 import { useResource } from '../hooks/useResource'
@@ -27,11 +27,7 @@ function EventPage({ eventId }) {
   const listQuery = listParams.toString()
   const submission = useSubmission()
   const load = useCallback((signal) => getEvent(eventId, signal), [eventId])
-  const resource = useResource(load, { keepDataOnRefresh: true })
-  useEffect(() => {
-    const timer = setInterval(resource.reload, 10000)
-    return () => clearInterval(timer)
-  }, [resource.reload])
+  const resource = useResource(load, { keepDataOnRefresh: true, refreshMs: 10000 })
   return <div className="storefront sf-detail">
     <Link className="back" to={{ pathname: '/', search: listQuery ? '?' + listQuery : '', hash: '#events' }}>← Explore events</Link>
     <Feedback resource={resource}>{(event) => <EventBooking key={event.id} event={event} submission={submission} />}</Feedback>
@@ -42,8 +38,9 @@ function EventBooking({ event, submission }) {
   const { authenticated, user, authenticate } = useAuth()
   const navigate = useNavigate()
   const [selected, setQuantity] = useState(1)
-  const [now, setNow] = useState(Date.now)
-  const { busy, error, submit } = submission
+  const [, refreshClock] = useState(0)
+  const now = event.serverNow?.()
+  const { busy, error, submit, clearError } = submission
   const started = Date.parse(event.startsAt) <= now || error?.code === 'EVENT_STARTED'
   const availability = event.availabilityStatus
   const soldOut = availability === 'SOLD_OUT'
@@ -55,8 +52,9 @@ function EventBooking({ event, submission }) {
   const ambiguous = error && (error.status === 0 || error.status >= 500 && !error.retryable)
 
   useEffect(() => {
-    if (started) return
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(Date.parse(event.startsAt) - now, 60000))
+    if (started || now == null) return
+    const delay = Math.min(Date.parse(event.startsAt) - now, 60000)
+    const timer = setTimeout(() => refreshClock(value => value + 1), Math.ceil(delay))
     return () => clearTimeout(timer)
   }, [event.startsAt, now, started])
 
@@ -77,7 +75,7 @@ function EventBooking({ event, submission }) {
       <p className="price">{formatVnd(event.ticketPriceVnd)} <span>per ticket</span></p>
       <p>{event.remainingQuantity} remaining</p>
       <ErrorMessage error={error} />
-      {ambiguous && <p className="notice">A hold may have been created. Wait for it to expire before submitting another request.</p>}
+      {ambiguous && <ReservationRecovery eventId={event.id} onResolved={clearError} />}
       {started ? <p className="notice">This event has started.</p>
         : temporarilyUnavailable ? <div className="notice">
           <p>All remaining tickets are currently reserved by other customers. Some tickets may become available again if payment is not completed. Please try again shortly.</p>
@@ -88,6 +86,7 @@ function EventBooking({ event, submission }) {
         : authenticated && !user ? <p className="notice">Ticket reservations require the USER role.</p>
         : <form onSubmit={(submission) => {
           submission.preventDefault()
+          if (ambiguous) return
           if (!authenticated) {
             authenticate('login', '/events/' + event.id)
             return
@@ -108,5 +107,33 @@ function EventBooking({ event, submission }) {
             : authenticated ? 'Reserve tickets' : 'Sign in to reserve'}</button>
         </form>}
     </section>
+  </div>
+}
+
+function ReservationRecovery({ eventId, onResolved }) {
+  const { busy, error, submit } = useSubmission()
+  const navigate = useNavigate()
+
+  function check() {
+    submit(async () => {
+      for (let page = 0; ; page++) {
+        const { data } = await getReservations(page, 50)
+        const pending = data.items.find(item => item.eventId === eventId && item.status === 'PENDING')
+        if (pending) {
+          navigate('/my-reservations')
+          return
+        }
+        if (!data.hasNext) break
+      }
+      onResolved()
+    })
+  }
+
+  return <div className="notice">
+    <p>A hold may have been created. Check <Link to="/my-reservations">My Reservations</Link> before trying again.</p>
+    <ErrorMessage error={error} />
+    <button type="button" className="sf-button" disabled={busy} onClick={check}>
+      {busy ? 'Checking...' : 'Check for active holds'}
+    </button>
   </div>
 }

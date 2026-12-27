@@ -22,7 +22,7 @@ export function EventList({ admin = false }) {
     (signal) => (admin ? listAdminEvents(query, page, size, signal) : listEvents(query, page, size, signal)),
     [admin, query, page, size],
   )
-  const resource = useResource(load, { keepDataOnRefresh: !admin })
+  const resource = useResource(load, { keepDataOnRefresh: !admin, refreshMs: admin ? 0 : 10000 })
   const [pendingSearch, setPendingSearch] = useState(null)
   const [announcement, setAnnouncement] = useState('')
 
@@ -35,12 +35,6 @@ export function EventList({ admin = false }) {
     }
     setPendingSearch(null)
   }, [pendingSearch, query, page, resource.loading, resource.data])
-
-  useEffect(() => {
-    if (admin) return undefined
-    const timer = setInterval(resource.reload, 10000)
-    return () => clearInterval(timer)
-  }, [admin, resource.reload])
 
   function navigate(search, nextPage, nextSize = size) {
     const next = new URLSearchParams()
@@ -74,7 +68,7 @@ export function EventList({ admin = false }) {
         navigate(value, 0)
       }} />
       {!admin && <p className="visually-hidden" role="status">{announcement}</p>}
-      <Feedback resource={resource}>{({ items, hasNext }) => <>
+      <Feedback resource={resource}>{({ items, hasNext, serverNow }) => <>
         {items.length === 0
           ? <div className="tx-empty">
             <p>{query ? 'No events match your search on this page.' : 'There are no events on this page.'}</p>
@@ -82,7 +76,7 @@ export function EventList({ admin = false }) {
           : <div className={admin ? 'tx-admin-grid' : 'sf-grid'}>
             {items.map(event => admin
               ? <AdminEventCard key={event.id} event={event} />
-              : <PublicEventCard key={event.id} event={event} eventList={{ q: query, page, size }} />)}
+              : <PublicEventCard serverNow={serverNow} key={event.id} event={event} eventList={{ q: query, page, size }} />)}
           </div>}
         <Pagination page={page} size={size} itemCount={items.length} hasNext={hasNext}
           onNavigate={(nextPage, nextSize) => navigate(query, nextPage, nextSize)}
@@ -92,7 +86,7 @@ export function EventList({ admin = false }) {
   </div>
 }
 
-function PublicEventCard({ event, eventList }) {
+function PublicEventCard({ event, eventList, serverNow }) {
   const availability = {
     TEMPORARILY_UNAVAILABLE: 'Temporarily unavailable',
     SOLD_OUT: 'Sold out',
@@ -109,7 +103,7 @@ function PublicEventCard({ event, eventList }) {
         <strong>{formatVnd(event.ticketPriceVnd)}</strong>
         <span>{availability}</span>
       </div>
-      {Date.parse(event.startsAt) <= Date.now() && <small>Event has started</small>}
+      {Date.parse(event.startsAt) <= serverNow?.() && <small>Event has started</small>}
     </div>
   </article>
 }

@@ -40,4 +40,8 @@ This document records decisions approved by the project owner and why they were 
 | D34 | The project owner approved a JavaScript SPA using React, Vite, React Router, Keycloak JS, Fetch, Hooks, Context, and plain CSS. Serve the packaged SPA with Nginx and history fallback. | Supports the required screens and authentication flow with a small dependency set and the approved local Compose topology. |
 | D35 | Add an authenticated My Reservations view as an owner-requested extension to the preserved assessment brief. List all reservations owned by the validated token subject, report overdue PENDING holds as EXPIRED without requiring scheduler mutation, and never accept a caller-supplied owner ID. Keep payment confirmation on the existing endpoint. | Lets users recover pending payment after navigation and review terminal reservation outcomes without changing the booking lifecycle or adding schema state. |
 
+## Review implementation notes
+
+The approved review fixes retain D23, D31, D32 and D33. The event row lock still protects allocation. An additional JPA version check rejects stale admin forms. The cache generation check relies on the single backend instance. Flyway V2 enforces ticket eligibility while the service still issues the full set in the payment transaction.
+
 See [Business Rules](requirements/04-business-rules.md), [System Architecture](design/01-system-architecture.md), [Database Design](design/02-database-design.md), [Concurrency and Transaction Design](design/03-concurrency-and-transaction-design.md), [API Design](design/04-api-design.md), [Integration Design](design/05-integration-design.md), and [Infrastructure Design](design/06-infrastructure-design.md).
