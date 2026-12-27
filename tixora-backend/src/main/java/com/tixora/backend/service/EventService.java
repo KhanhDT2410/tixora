@@ -13,9 +13,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.tixora.backend.dto.request.EventWriteRequest;
+import com.tixora.backend.dto.response.AdminEventPageResponse;
 import com.tixora.backend.dto.response.AdminEventResponse;
 import com.tixora.backend.dto.response.EventDetailResponse;
 import com.tixora.backend.dto.response.EventPageResponse;
@@ -80,6 +82,33 @@ public class EventService {
         return new EventDetailResponse(event.getId().toString(), event.getName(), event.getDescription(),
                 event.getLocation(), event.getStartsAt(), event.getTicketPriceVnd().toPlainString(),
                 remaining(inventory), availability(inventory));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AdminEventPageResponse adminList(String query, int page, int size) {
+        String search = query == null ? "" : query.strip();
+        if (search.length() > 200) {
+            throw ApiException.invalidField("q", "Search text must not exceed 200 characters.");
+        }
+        Instant now = serverTime();
+        PageRequest pageable = PageRequest.of(page, size);
+        if (pageable.getOffset() > Integer.MAX_VALUE && pageable.getOffset() >= events.count()) {
+            return new AdminEventPageResponse(List.of(), page, size, false);
+        }
+        var slice = search.isEmpty()
+                ? events.findAllByOrderByStartsAtAscIdAsc(pageable)
+                : events.findByNameContainingIgnoreCaseOrderByStartsAtAscIdAsc(search, pageable);
+        if (slice.isEmpty()) {
+            return new AdminEventPageResponse(List.of(), page, size, false);
+        }
+        var totals = events.findInventory(slice.getContent().stream().map(Event::getId).toList(), now)
+                .stream().collect(Collectors.toMap(InventoryTotals::getEventId, Function.identity()));
+        var items = slice.getContent().stream().map(event -> {
+            InventoryTotals inventory = totals.get(event.getId());
+            return adminResponse(event, inventory.getTotalCapacity(),
+                    inventory.getSoldQuantity(), inventory.getHeldQuantity());
+        }).toList();
+        return new AdminEventPageResponse(items, page, size, slice.hasNext());
     }
 
     @Transactional(readOnly = true)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { listEvents } from '../api/tixora'
+import { listAdminEvents, listEvents } from '../api/tixora'
 import { Feedback } from '../components/Feedback'
 import { Pagination } from '../components/Pagination'
 import { useResource } from '../hooks/useResource'
@@ -18,7 +18,10 @@ export function EventList({ admin = false }) {
   const page = Number.isInteger(rawPage) && rawPage >= 0 && rawPage <= 2147483647 ? rawPage : 0
   const rawSize = Number(params.get('size'))
   const size = [5, 10, 20, 50].includes(rawSize) ? rawSize : 10
-  const load = useCallback((signal) => listEvents(query, page, size, signal), [query, page, size])
+  const load = useCallback(
+    (signal) => (admin ? listAdminEvents(query, page, size, signal) : listEvents(query, page, size, signal)),
+    [admin, query, page, size],
+  )
   const resource = useResource(load, { keepDataOnRefresh: !admin })
   const [pendingSearch, setPendingSearch] = useState(null)
   const [announcement, setAnnouncement] = useState('')
@@ -119,6 +122,9 @@ function AdminEventCard({ event }) {
       <h2><Link to={editPath}>{event.name}</Link></h2>
       <p className="tx-meta-line">{event.location}</p>
       <div className="tx-admin-price">{formatVnd(event.ticketPriceVnd)}</div>
+      <p className="tx-meta-line">
+        Capacity: {event.totalCapacity} · Sold: {event.soldQuantity} · Held: {event.heldQuantity} · Remaining: {event.remainingQuantity}
+      </p>
       <div className="tx-admin-links">
         <Link className="tx-btn secondary" to={editPath}>Edit event</Link>
         <Link className="tx-btn" to={'/admin/events/' + event.id + '/inventory'}>View inventory</Link>

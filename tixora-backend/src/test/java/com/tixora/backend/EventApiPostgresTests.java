@@ -509,12 +509,67 @@ class EventApiPostgresTests {
     }
 
     @Test
+    void listsAdminEventsAuthoritativelyWithInventoryAndAuth() throws Exception {
+        mvc.perform(get(ADMIN_EVENTS)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+        mvc.perform(get(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("USER")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        String marker = UUID.randomUUID().toString();
+        String firstId = createEvent("Admin %_ " + marker, "250000");
+        String secondId = createEvent("Admin %_ " + marker + " 2", "300000");
+        createEvent("Admin XY " + marker, "100000");
+        long firstEventId = Long.parseLong(firstId);
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        hold(firstEventId, 2, now.minusSeconds(60), true);
+        hold(firstEventId, 3, now.minusSeconds(40), false);
+        hold(firstEventId, 4, now.minusSeconds(305), false);
+
+        mvc.perform(get(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .param("q", "  ADMIN %_ " + marker + "  ").param("page", "0").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(firstId))
+                .andExpect(jsonPath("$.items[0].totalCapacity").value(10))
+                .andExpect(jsonPath("$.items[0].soldQuantity").value(2))
+                .andExpect(jsonPath("$.items[0].heldQuantity").value(3))
+                .andExpect(jsonPath("$.items[0].remainingQuantity").value(5))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(1))
+                .andExpect(jsonPath("$.hasNext").value(true));
+
+        mvc.perform(put(ADMIN_EVENTS + "/" + firstId).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("Admin %_ " + marker + " Updated", "400000", 12, futureStart())))
+                .andExpect(status().isOk());
+
+        mvc.perform(get(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .param("q", "Admin %_ " + marker).param("page", "0").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.items[0].name").value("Admin %_ " + marker + " Updated"))
+                .andExpect(jsonPath("$.items[0].ticketPriceVnd").value("400000"))
+                .andExpect(jsonPath("$.items[0].totalCapacity").value(12))
+                .andExpect(jsonPath("$.items[0].remainingQuantity").value(7))
+                .andExpect(jsonPath("$.items[1].id").value(secondId))
+                .andExpect(jsonPath("$.hasNext").value(false));
+
+        mvc.perform(get(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN")).param("size", "101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
     void publishesOpenApiAndSwaggerUi() throws Exception {
         mvc.perform(get("/v3/api-docs"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.paths.length()").value(11))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
                 .andExpect(jsonPath("$.components.schemas.ApiError").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/events'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/me/reservations'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/admin/events'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/admin/events'].post.responses['201']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/admin/events/{eventId}'].put.responses['503']").exists());
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());

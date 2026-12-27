@@ -66,13 +66,18 @@ function EventForm({ event }) {
         <legend className="visually-hidden">Event information</legend>
         {fields.map(({ name, label, ...attributes }) => {
           const id = 'form-' + name
+          const errorId = id + '-error'
           const defaultValue = name === 'startsAt' && event ? toVietnamInput(event.startsAt) : event?.[name]
-          const invalid = error?.fieldErrors?.some((field) => field.field === name)
+          const fieldMessages = error?.fieldErrors?.filter((field) => field.field === name).map((field) => field.message) ?? []
+          const invalid = fieldMessages.length > 0
           return <div className="tx-field" key={name}>
             <label htmlFor={id}>{label}</label>
             {name === 'description'
-              ? <textarea id={id} name={name} rows={5} required defaultValue={defaultValue} aria-invalid={invalid} {...attributes} />
-              : <input id={id} name={name} required defaultValue={defaultValue} aria-invalid={invalid} {...attributes} />}
+              ? <textarea id={id} name={name} rows={5} required defaultValue={defaultValue}
+                  aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined} {...attributes} />
+              : <input id={id} name={name} required defaultValue={defaultValue}
+                  aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined} {...attributes} />}
+            {invalid && <p className="tx-feedback tx-feedback-error" id={errorId} role="alert">{fieldMessages.join(' ')}</p>}
           </div>
         })}
         <button className="tx-btn" type="submit">{busy ? 'Saving…' : event ? 'Save changes' : 'Create event'}</button>
