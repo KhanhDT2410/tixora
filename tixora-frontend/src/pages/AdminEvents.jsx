@@ -5,14 +5,16 @@ import { ErrorMessage, Feedback, Inventory } from '../components/Feedback'
 import { useResource } from '../hooks/useResource'
 import { useSubmission } from '../hooks/useSubmission'
 import { fromVietnamInput, toVietnamInput } from '../utils/format'
+import '../styles/transactions.css'
+import '../styles/admin.css'
 
 export function AdminEventForm() {
   const { eventId } = useParams()
-  return <>
+  return <div className="tx-page">
     <Link className="back" to="/admin/events">← Manage events</Link>
     <h1>{eventId ? 'Edit event' : 'Create event'}</h1>
     {eventId ? <EditEvent key={eventId} eventId={eventId} /> : <EventForm key="new" />}
-  </>
+  </div>
 }
 
 function EditEvent({ eventId }) {
@@ -56,30 +58,32 @@ function EventForm({ event }) {
     })
   }
 
-  return <div className={savedEvent ? 'split' : 'form-width'}>
-    <form className="panel" onSubmit={handleSubmit} onChange={() => setSaved(false)}>
+  return <div className={savedEvent ? 'tx-checkout-grid' : 'tx-form-width'}>
+    <form className="tx-card" onSubmit={handleSubmit} onChange={() => setSaved(false)}>
       <ErrorMessage error={error} />
-      {saved && <p className="notice success" role="status">Event updated.</p>}
+      {saved && <div className="tx-notice-box tx-notice-success" role="status"><p>Event updated.</p></div>}
       <fieldset disabled={busy}>
         <legend className="visually-hidden">Event information</legend>
         {fields.map(({ name, label, ...attributes }) => {
           const id = 'form-' + name
           const defaultValue = name === 'startsAt' && event ? toVietnamInput(event.startsAt) : event?.[name]
           const invalid = error?.fieldErrors?.some((field) => field.field === name)
-          return <div className="field" key={name}>
+          return <div className="tx-field" key={name}>
             <label htmlFor={id}>{label}</label>
             {name === 'description'
               ? <textarea id={id} name={name} rows={5} required defaultValue={defaultValue} aria-invalid={invalid} {...attributes} />
               : <input id={id} name={name} required defaultValue={defaultValue} aria-invalid={invalid} {...attributes} />}
           </div>
         })}
-        <button type="submit">{busy ? 'Saving…' : event ? 'Save changes' : 'Create event'}</button>
+        <button className="tx-btn" type="submit">{busy ? 'Saving…' : event ? 'Save changes' : 'Create event'}</button>
       </fieldset>
     </form>
-    {savedEvent && <section className="panel">
+    {savedEvent && <section className="tx-card tx-action-card">
       <h2>Inventory at last save or load</h2>
       <Inventory inventory={savedEvent} />
-      <Link to={'/admin/events/' + savedEvent.id + '/inventory'}>View current inventory</Link>
+      <div className="tx-actions-row">
+        <Link className="tx-btn secondary" to={'/admin/events/' + savedEvent.id + '/inventory'}>View current inventory</Link>
+      </div>
     </section>}
   </div>
 }
@@ -92,17 +96,17 @@ export function AdminInventory() {
     return { event, inventory }
   }, [eventId])
   const resource = useResource(load)
-  return <>
+  return <div className="tx-page">
     <Link className="back" to="/admin/events">← Manage events</Link>
     <h1>Event inventory</h1>
-    {state?.created && <p className="notice success" role="status">Event created.</p>}
-    <Feedback resource={resource}>{({ event, inventory }) => <section className="panel">
+    {state?.created && <div className="tx-notice-box tx-notice-success" role="status"><p>Event created.</p></div>}
+    <Feedback resource={resource}>{({ event, inventory }) => <section className="tx-card tx-form-width">
       <h2>{event.name}</h2>
       <Inventory inventory={inventory} />
-      <div className="actions">
-        <button className="secondary" onClick={resource.reload}>Refresh inventory</button>
-        <Link className="button" to={'/admin/events/' + eventId + '/edit'}>Edit event</Link>
+      <div className="tx-actions-row">
+        <button className="tx-btn secondary" onClick={resource.reload}>Refresh inventory</button>
+        <Link className="tx-btn" to={'/admin/events/' + eventId + '/edit'}>Edit event</Link>
       </div>
     </section>}</Feedback>
-  </>
+  </div>
 }
