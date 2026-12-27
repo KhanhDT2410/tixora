@@ -111,10 +111,20 @@ public class EventService {
 
     @Transactional
     public AdminEventResponse update(long eventId, EventWriteRequest request) {
-        Instant startsAt = parseStart(request);
+        Instant startsAt = parseStart(request).truncatedTo(ChronoUnit.MICROS);
         events.setTransactionLockTimeout(lockTimeout);
         Event event = events.findLockedById(eventId).orElseThrow(() -> new ApiException(ApiErrorCode.EVENT_NOT_FOUND));
         Instant now = serverTime();
+        Instant currentStart = event.getStartsAt().truncatedTo(ChronoUnit.MICROS);
+        if (!startsAt.equals(currentStart)) {
+            if (!currentStart.isAfter(now)) {
+                throw ApiException.invalidField("startsAt",
+                        "Start time cannot be changed after the event has started.");
+            }
+            if (!startsAt.isAfter(now)) {
+                throw ApiException.invalidField("startsAt", "Start time must be in the future.");
+            }
+        }
         InventoryTotals inventory = inventoryAt(eventId, now);
         long sold = inventory.getSoldQuantity();
         long held = inventory.getHeldQuantity();

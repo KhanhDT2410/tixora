@@ -22,6 +22,12 @@ public record EventWriteRequest(
         @Schema(example = "350000") String ticketPriceVnd,
         @NotNull @Positive @Schema(example = "200") Integer totalCapacity
 ) {
+    public EventWriteRequest {
+        name = name == null ? null : name.strip();
+        description = description == null ? null : description.strip();
+        location = location == null ? null : location.strip();
+    }
+
     public Instant startInstant() {
         return LocalDateTime.parse(startsAt.substring(0, startsAt.length() - 1)).toInstant(ZoneOffset.UTC);
     }
