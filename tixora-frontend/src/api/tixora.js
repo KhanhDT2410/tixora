@@ -5,6 +5,8 @@ const pathId = (id) => encodeURIComponent(id)
 
 export const listEvents = (q, page, size, signal) =>
   request('/events?' + new URLSearchParams({ q, page, size }), { signal })
+export const listAdminEvents = (q, page, size, signal) =>
+  protectedRequest('/admin/events?' + new URLSearchParams({ q, page, size }), { signal })
 export const getEvent = (id, signal) => request('/events/' + pathId(id), { signal })
 export const reserve = (body) => protectedRequest('/reservations', { method: 'POST', body })
 export async function getReservation(id, signal) {

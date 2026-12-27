@@ -13,9 +13,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.tixora.backend.dto.request.EventWriteRequest;
+import com.tixora.backend.dto.response.AdminEventPageResponse;
 import com.tixora.backend.dto.response.AdminEventResponse;
 import com.tixora.backend.dto.response.EventDetailResponse;
 import com.tixora.backend.dto.response.EventPageResponse;
@@ -82,6 +84,33 @@ public class EventService {
                 remaining(inventory), availability(inventory));
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AdminEventPageResponse adminList(String query, int page, int size) {
+        String search = query == null ? "" : query.strip();
+        if (search.length() > 200) {
+            throw ApiException.invalidField("q", "Search text must not exceed 200 characters.");
+        }
+        Instant now = serverTime();
+        PageRequest pageable = PageRequest.of(page, size);
+        if (pageable.getOffset() > Integer.MAX_VALUE && pageable.getOffset() >= events.count()) {
+            return new AdminEventPageResponse(List.of(), page, size, false);
+        }
+        var slice = search.isEmpty()
+                ? events.findAllByOrderByStartsAtAscIdAsc(pageable)
+                : events.findByNameContainingIgnoreCaseOrderByStartsAtAscIdAsc(search, pageable);
+        if (slice.isEmpty()) {
+            return new AdminEventPageResponse(List.of(), page, size, false);
+        }
+        var totals = events.findInventory(slice.getContent().stream().map(Event::getId).toList(), now)
+                .stream().collect(Collectors.toMap(InventoryTotals::getEventId, Function.identity()));
+        var items = slice.getContent().stream().map(event -> {
+            InventoryTotals inventory = totals.get(event.getId());
+            return adminResponse(event, inventory.getTotalCapacity(),
+                    inventory.getSoldQuantity(), inventory.getHeldQuantity());
+        }).toList();
+        return new AdminEventPageResponse(items, page, size, slice.hasNext());
+    }
+
     @Transactional(readOnly = true)
     public AdminEventResponse adminDetail(long eventId) {
         Event event = findEvent(eventId);
@@ -111,10 +140,20 @@ public class EventService {
 
     @Transactional
     public AdminEventResponse update(long eventId, EventWriteRequest request) {
-        Instant startsAt = parseStart(request);
+        Instant startsAt = parseStart(request).truncatedTo(ChronoUnit.MICROS);
         events.setTransactionLockTimeout(lockTimeout);
         Event event = events.findLockedById(eventId).orElseThrow(() -> new ApiException(ApiErrorCode.EVENT_NOT_FOUND));
         Instant now = serverTime();
+        Instant currentStart = event.getStartsAt().truncatedTo(ChronoUnit.MICROS);
+        if (!startsAt.equals(currentStart)) {
+            if (!currentStart.isAfter(now)) {
+                throw ApiException.invalidField("startsAt",
+                        "Start time cannot be changed after the event has started.");
+            }
+            if (!startsAt.isAfter(now)) {
+                throw ApiException.invalidField("startsAt", "Start time must be in the future.");
+            }
+        }
         InventoryTotals inventory = inventoryAt(eventId, now);
         long sold = inventory.getSoldQuantity();
         long held = inventory.getHeldQuantity();

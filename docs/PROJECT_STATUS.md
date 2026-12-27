@@ -4,6 +4,12 @@
 
 **Phase 7 — Final Testing, Quality Assurance & Delivery.** Implementation for Phases 1–6 is present. Phase 7 verification is in progress; see the evidence matrix and open items below. A phase is not declared complete until its listed acceptance evidence is recorded.
 
+## Frontend redesign
+
+The owner accepted Phase B. Phase C updates public discovery and event details and awaits review. The production build passed. Edge checks against the local stack covered name search and clear, pagination size and previous page, empty results, keyboard navigation, direct event links, login and a real three-ticket reservation for local test event 4. A subsequent request for four tickets returned the cumulative-limit error. Across a ten-second refresh the new UI retained the focused card and the selected quantity of three; the baseline lost focus and reset the quantity. A simulated connection failure kept repeat submission disabled across polling. A live temporarily-unavailable event and forward pagination with a full first page remain unverified. Screenshots are in `review/phase-c/`.
+
+Phase B shared styling is implemented on `ui/phase-b-foundation` and awaits owner review. The production build passed. Edge headless checks at 390 and 1440 px passed for guest navigation, retry after a simulated API error, next-page navigation, page-size reset and horizontal overflow. Authenticated browser sessions, live API flows and full visual regression remain unverified for this change.
+
 ## Requirements and verification matrix
 
 | Requirement | Implementation | Verification evidence | Status |
@@ -24,7 +30,8 @@ The original assessment brief is preserved at [ASSESSMENT_BRIEF.md](ASSESSMENT_B
 ## Phase 7 verification log
 
 - Frontend: `npm ci`, production `npm run build`, and `npm audit` completed; build succeeded and audit reported zero vulnerabilities. Vite emitted React Router `use client` module-directive warnings.
-- Backend integration suite: **32 tests, 32 passed, 0 failures, 0 errors, 0 skipped** against an isolated PostgreSQL database, Redis 7.4.10, and RabbitMQ 4.2.9. Coverage includes availability derivation, reservation ownership/recovery, expiry boundaries, concurrency, Redis fallback/invalidation, and broker outage/retry/DLQ.
+- Backend integration suite: **36 tests, 36 passed, 0 failures, 0 errors, 0 skipped** against an isolated PostgreSQL database, Redis 7.4.10, and RabbitMQ 4.2.9. Coverage includes availability derivation, reservation ownership/recovery, expiry boundaries, concurrency, Redis fallback/invalidation, broker outage/retry/DLQ, Phase 1 text trimming and `startsAt` update rules (`96c9e76`), and Phase 2 authoritative `GET /api/v1/admin/events` (`REPEATABLE_READ`, `Cache-Control: no-store`).
+- Frontend checkpoint: `ffb40c6` applies Phase B/C redesign. Phase 2 switches `/admin/events` to `GET /api/v1/admin/events` with inventory summary and adds inline `fieldErrors` linked via `aria-describedby` in `AdminEvents.jsx`.
 - `docker compose up -d --build --wait` passed on the root project; all six services reported healthy. Frontend HTTP, public event API availability shape, and the OpenAPI `/api/v1/me/reservations` route passed a local smoke check. This was not a fresh uniquely named Compose project or authenticated browser walkthrough.
 - Frontend `npm.cmd run build` passed. Vite emitted the existing React Router `use client` module-directive warnings.
 - The backend test script retains its isolated PostgreSQL databases and roles for inspection and removed its dedicated Redis/RabbitMQ test containers.

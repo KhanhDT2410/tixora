@@ -145,7 +145,7 @@ class EventApiPostgresTests {
 
         mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body("Updated", "350000", 7, Instant.now().minusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS))))
+                        .content(body("Updated", "350000", 7, futureStart())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Updated"))
                 .andExpect(jsonPath("$.totalCapacity").value(7));
         mvc.perform(get(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN")))
@@ -172,6 +172,143 @@ class EventApiPostgresTests {
                             .contentType(MediaType.APPLICATION_JSON).content(invalid))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
         }
+    }
+
+    @Test
+    void normalizesTextFieldsAndEnforcesLengthAndNumericBoundaries() throws Exception {
+        String maxName = "n".repeat(200);
+        String maxDescription = "d".repeat(2000);
+        String maxLocation = "l".repeat(255);
+        var created = mvc.perform(post(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "name", "  " + maxName + "  ",
+                                "description", "  " + maxDescription + "  ",
+                                "location", "  " + maxLocation + "  ",
+                                "startsAt", futureStart().toString(),
+                                "ticketPriceVnd", "1",
+                                "totalCapacity", 2147483647))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value(maxName))
+                .andExpect(jsonPath("$.description").value(maxDescription))
+                .andExpect(jsonPath("$.location").value(maxLocation))
+                .andExpect(jsonPath("$.ticketPriceVnd").value("1"))
+                .andExpect(jsonPath("$.totalCapacity").value(2147483647))
+                .andReturn();
+        String id = json.readTree(created.getResponse().getContentAsString()).get("id").stringValue();
+
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "name", "  Trimmed Event  ",
+                                "description", "  Trimmed desc  ",
+                                "location", "  Hanoi  ",
+                                "startsAt", futureStart().toString(),
+                                "ticketPriceVnd", "9999999999999999999",
+                                "totalCapacity", 1))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Trimmed Event"))
+                .andExpect(jsonPath("$.description").value("Trimmed desc"))
+                .andExpect(jsonPath("$.location").value("Hanoi"));
+
+        for (String invalid : List.of(
+                json.writeValueAsString(Map.of("name", "n".repeat(201), "description", "ok", "location", "ok",
+                        "startsAt", futureStart().toString(), "ticketPriceVnd", "100", "totalCapacity", 10)),
+                json.writeValueAsString(Map.of("name", "ok", "description", "d".repeat(2001), "location", "ok",
+                        "startsAt", futureStart().toString(), "ticketPriceVnd", "100", "totalCapacity", 10)),
+                json.writeValueAsString(Map.of("name", "ok", "description", "ok", "location", "l".repeat(256),
+                        "startsAt", futureStart().toString(), "ticketPriceVnd", "100", "totalCapacity", 10)),
+                body("ZeroPrice", "0", 10, futureStart()),
+                body("NegativePrice", "-100", 10, futureStart()),
+                body("LeadingZeroPrice", "0100", 10, futureStart()),
+                body("NegativeCap", "100", -1, futureStart()),
+                body("OverflowCap", "100", 1, futureStart()).replace("\"totalCapacity\":1", "\"totalCapacity\":2147483648")
+        )) {
+            mvc.perform(post(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                            .contentType(MediaType.APPLICATION_JSON).content(invalid))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        }
+    }
+
+    @Test
+    void enforcesStartTimeRulesOnCreateAndUpdate() throws Exception {
+        Instant past = Instant.now().minusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        mvc.perform(post(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("PastCreate", "100", 10, past)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("startsAt"));
+
+        String id = createEvent("StartTimeRules", "100");
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("StartTimeRules", "100", 10, past)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("startsAt"));
+
+        Instant laterFuture = futureStart().plusSeconds(86400);
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("StartTimeRules", "100", 10, laterFuture)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.startsAt").value(laterFuture.toString()));
+
+        Instant startedAt = Instant.now().minusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        jdbc.update("UPDATE events SET starts_at = ? WHERE id = ?", Timestamp.from(startedAt), Long.parseLong(id));
+
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("StartedRenamed", "150", 10, startedAt)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("StartedRenamed"))
+                .andExpect(jsonPath("$.startsAt").value(startedAt.toString()));
+
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("StartedMoveFuture", "150", 10, futureStart())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("startsAt"));
+
+        mvc.perform(put(ADMIN_EVENTS + "/" + id).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("StartedMovePast", "150", 10, startedAt.minusSeconds(60))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("startsAt"));
+    }
+
+    @Test
+    void preservesReservationAndTicketPriceSnapshotAfterEventPriceUpdate() throws Exception {
+        String eventId = createEvent("PriceSnapshot", "350000");
+        String user = token("USER", "snapshot-user");
+        var created = mvc.perform(post("/api/v1/reservations").header(HttpHeaders.AUTHORIZATION, user)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"eventId\":\"" + eventId + "\",\"quantity\":2}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.unitPriceVnd").value("350000"))
+                .andExpect(jsonPath("$.totalPriceVnd").value("700000"))
+                .andReturn();
+        String reservationId = json.readTree(created.getResponse().getContentAsString()).get("id").stringValue();
+
+        mvc.perform(put(ADMIN_EVENTS + "/" + eventId).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("PriceSnapshot", "500000", 10, futureStart())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ticketPriceVnd").value("500000"));
+
+        mvc.perform(post("/api/v1/reservations/" + reservationId + "/confirm-payment")
+                        .header(HttpHeaders.AUTHORIZATION, user))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unitPriceVnd").value("350000"))
+                .andExpect(jsonPath("$.totalPriceVnd").value("700000"));
+
+        mvc.perform(get("/api/v1/me/tickets").header(HttpHeaders.AUTHORIZATION, user))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].unitPriceVnd").value("350000"));
     }
 
     @Test
@@ -372,12 +509,67 @@ class EventApiPostgresTests {
     }
 
     @Test
+    void listsAdminEventsAuthoritativelyWithInventoryAndAuth() throws Exception {
+        mvc.perform(get(ADMIN_EVENTS)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+        mvc.perform(get(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("USER")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        String marker = UUID.randomUUID().toString();
+        String firstId = createEvent("Admin %_ " + marker, "250000");
+        String secondId = createEvent("Admin %_ " + marker + " 2", "300000");
+        createEvent("Admin XY " + marker, "100000");
+        long firstEventId = Long.parseLong(firstId);
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        hold(firstEventId, 2, now.minusSeconds(60), true);
+        hold(firstEventId, 3, now.minusSeconds(40), false);
+        hold(firstEventId, 4, now.minusSeconds(305), false);
+
+        mvc.perform(get(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .param("q", "  ADMIN %_ " + marker + "  ").param("page", "0").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(firstId))
+                .andExpect(jsonPath("$.items[0].totalCapacity").value(10))
+                .andExpect(jsonPath("$.items[0].soldQuantity").value(2))
+                .andExpect(jsonPath("$.items[0].heldQuantity").value(3))
+                .andExpect(jsonPath("$.items[0].remainingQuantity").value(5))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(1))
+                .andExpect(jsonPath("$.hasNext").value(true));
+
+        mvc.perform(put(ADMIN_EVENTS + "/" + firstId).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("Admin %_ " + marker + " Updated", "400000", 12, futureStart())))
+                .andExpect(status().isOk());
+
+        mvc.perform(get(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN"))
+                        .param("q", "Admin %_ " + marker).param("page", "0").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.items[0].name").value("Admin %_ " + marker + " Updated"))
+                .andExpect(jsonPath("$.items[0].ticketPriceVnd").value("400000"))
+                .andExpect(jsonPath("$.items[0].totalCapacity").value(12))
+                .andExpect(jsonPath("$.items[0].remainingQuantity").value(7))
+                .andExpect(jsonPath("$.items[1].id").value(secondId))
+                .andExpect(jsonPath("$.hasNext").value(false));
+
+        mvc.perform(get(ADMIN_EVENTS).header(HttpHeaders.AUTHORIZATION, token("ADMIN")).param("size", "101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
     void publishesOpenApiAndSwaggerUi() throws Exception {
         mvc.perform(get("/v3/api-docs"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.paths.length()").value(11))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
                 .andExpect(jsonPath("$.components.schemas.ApiError").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/events'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/me/reservations'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/admin/events'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/admin/events'].post.responses['201']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/admin/events/{eventId}'].put.responses['503']").exists());
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());

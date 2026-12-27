@@ -5,9 +5,13 @@ import { ErrorMessage, Feedback } from '../components/Feedback'
 import { useResource } from '../hooks/useResource'
 import { useSubmission } from '../hooks/useSubmission'
 import { formatDate, formatVnd } from '../utils/format'
+import '../styles/transactions.css'
 
 const statusLabel = {
-  PENDING: 'Awaiting payment', CONFIRMED: 'Confirmed', CANCELLED: 'Cancelled', EXPIRED: 'Expired',
+  PENDING: 'Awaiting payment',
+  CONFIRMED: 'Confirmed',
+  CANCELLED: 'Cancelled',
+  EXPIRED: 'Expired',
 }
 
 export function Checkout() {
@@ -20,10 +24,16 @@ function CheckoutReservation({ reservationId }) {
   const resource = useResource(load)
   const { busy, error, submit } = useSubmission()
   const [terminal, setTerminal] = useState(null)
+  const [verifiedVersion, setVerifiedVersion] = useState(0)
+
+  const uncertain = Boolean(
+    error && (error.status === 0 || (error.status >= 500 && !error.retryable)) && verifiedVersion === 0
+  )
 
   function act(action) {
     submit(async () => {
       if (action === cancelReservation && !window.confirm('Cancel this reservation and release its tickets?')) return
+      setVerifiedVersion(0)
       try {
         setTerminal(await action(reservationId))
       } catch (failure) {
@@ -33,18 +43,29 @@ function CheckoutReservation({ reservationId }) {
     })
   }
 
-  return <>
+  function verifyStatus() {
+    setVerifiedVersion((v) => v + 1)
+    resource.reload()
+  }
+
+  return <div className="tx-page">
     <Link className="back" to="/">← Explore events</Link>
     <h1>Checkout</h1>
     <ErrorMessage error={error} />
+    {uncertain && <div className="tx-notice-box tx-notice-warn" role="alert">
+      <p>The request result could not be confirmed. Verify the reservation status before trying again.</p>
+      <div className="tx-actions">
+        <button className="tx-btn secondary" type="button" onClick={verifyStatus}>Check reservation status</button>
+      </div>
+    </div>}
     <Feedback resource={resource}>{({ reservation, receivedAt, roundTrip }) =>
       <ReservationSummary reservation={reservation} receivedAt={receivedAt} roundTrip={roundTrip}
-        terminal={terminal} busy={busy} reload={resource.reload} act={act} />}
+        terminal={terminal} busy={busy} uncertain={uncertain} reload={resource.reload} act={act} />}
     </Feedback>
-  </>
+  </div>
 }
 
-function ReservationSummary({ reservation, receivedAt, roundTrip, terminal, busy, reload, act }) {
+function ReservationSummary({ reservation, receivedAt, roundTrip, terminal, busy, uncertain, reload, act }) {
   const loadEvent = useCallback((signal) => getEvent(reservation.eventId, signal), [reservation.eventId])
   const event = useResource(loadEvent)
   const status = terminal?.status ?? reservation.status
@@ -65,42 +86,60 @@ function ReservationSummary({ reservation, receivedAt, roundTrip, terminal, busy
     return () => clearInterval(timer)
   }, [status, seconds, busy, reload, roundTrip, deadline])
 
-  return <div className="split">
-    <section className="panel">
+  const badgeClass = 'tx-badge tx-badge-' + status.toLowerCase()
+
+  return <div className="tx-checkout-grid">
+    <section className="tx-card">
       <Feedback resource={event}>{(details) => <>
         <h2><Link to={'/events/' + details.id}>{details.name}</Link></h2>
-        <p>{details.location} · {formatDate(details.startsAt)}</p>
+        <p className="tx-meta-line">{details.location} · {formatDate(details.startsAt)}</p>
       </>}</Feedback>
-      <dl className="details">
-        <div><dt>Reservation ID</dt><dd>{reservation.id}</dd></div>
+      <dl className="tx-details">
+        <div><dt>Reservation ID</dt><dd className="tx-id">{reservation.id}</dd></div>
+        <div><dt>Expires</dt><dd>{formatDate(reservation.expiresAt)}</dd></div>
         <div><dt>Quantity</dt><dd>{reservation.quantity}</dd></div>
         <div><dt>Unit price</dt><dd>{formatVnd(reservation.unitPriceVnd)}</dd></div>
-        <div><dt>Total price</dt><dd className="price">{formatVnd(reservation.totalPriceVnd)}</dd></div>
+        <div><dt>Total price</dt><dd className="tx-price-val">{formatVnd(reservation.totalPriceVnd)}</dd></div>
       </dl>
     </section>
-    <section className="panel">
+
+    <section className="tx-card tx-action-card">
+      <span className={badgeClass}>{statusLabel[status]}</span>
       <h2>{statusLabel[status]}</h2>
       {status === 'PENDING' && <>
-        <p className="muted">Time remaining</p>
-        <p className="timer" role="timer" aria-label="Time remaining">
+        <p className="tx-meta-line">Time remaining</p>
+        <p className="tx-timer" role="timer" aria-label="Time remaining">
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </p>
-        {seconds === 0 && <p role="status">Checking reservation status…</p>}
-        <div className="actions">
-          <button disabled={busy || seconds === 0} onClick={() => act(confirmPayment)}>Simulate payment</button>
-          <button className="secondary" disabled={busy || seconds === 0} onClick={() => act(cancelReservation)}>Cancel reservation</button>
+        {seconds === 0 && <p className="tx-status-text" role="status">Checking reservation status…</p>}
+        <p className="tx-meta-line">Simulated payment for assessment purposes. No real charge is made.</p>
+        <div className="tx-actions">
+          <button className="tx-btn" disabled={busy || seconds === 0 || uncertain} onClick={() => act(confirmPayment)}>
+            Simulate payment
+          </button>
+          <button className="tx-btn secondary" disabled={busy || seconds === 0 || uncertain} onClick={() => act(cancelReservation)}>
+            Cancel reservation
+          </button>
         </div>
-        {busy && <p role="status">Updating reservation…</p>}
+        {busy && <p className="tx-status-text" role="status">Updating reservation…</p>}
       </>}
       {status === 'CONFIRMED' && <>
-        <p role="status">{reservation.quantity} {reservation.quantity === 1 ? 'ticket issued' : 'tickets issued'}.</p>
-        {terminal?.ticketIds && <ul className="identifiers">
+        <div className="tx-notice-box tx-notice-success" role="status">
+          <p>{reservation.quantity} {reservation.quantity === 1 ? 'ticket issued' : 'tickets issued'}.</p>
+        </div>
+        {terminal?.ticketIds && <ul className="tx-ids-list">
           {terminal.ticketIds.map((id) => <li key={id}>{id}</li>)}
         </ul>}
-        <Link className="button" to="/my-tickets">Go to My Tickets</Link>
+        <div className="tx-actions">
+          <Link className="tx-btn" to="/my-tickets">Go to My Tickets</Link>
+        </div>
       </>}
-      {status === 'CANCELLED' && <p role="status">Your reservation has been cancelled and the tickets released.</p>}
-      {status === 'EXPIRED' && <p role="status">Your hold has expired. Visit the event page to make another reservation.</p>}
+      {status === 'CANCELLED' && <div className="tx-notice-box" role="status">
+        <p>Your reservation has been cancelled and the tickets released.</p>
+      </div>}
+      {status === 'EXPIRED' && <div className="tx-notice-box tx-notice-warn" role="status">
+        <p>Your hold has expired. Visit the event page to make another reservation.</p>
+      </div>}
     </section>
   </div>
 }

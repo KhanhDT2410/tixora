@@ -3,13 +3,13 @@ export function Pagination({ page, size, itemCount = 0, hasNext = false, onNavig
     onNavigate(0, Number(event.target.value))
   }
 
-  return <nav className="pagination" aria-label={label}>
+  return <nav className="tx-pagination" aria-label={label}>
     <button className="secondary" disabled={page === 0} onClick={() => onNavigate(page - 1, size)}>
       Previous
     </button>
     <span>Page {page + 1}</span>
-    <span className="pagination-count">{itemCount} on this page</span>
-    <label className="pagination-size">
+    <span className="tx-page-count">{itemCount} on this page</span>
+    <label className="tx-page-size">
       Per page
       <select value={size} onChange={changeSize}>
         {[5, 10, 20, 50].map((option) => <option key={option} value={option}>{option}</option>)}

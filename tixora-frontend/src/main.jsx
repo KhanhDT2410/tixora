@@ -40,9 +40,12 @@ root.render(<AuthProvider initializationFailed={initializationFailed}>
           <Route path="admin/events/:eventId/edit" element={<AdminEventForm />} />
           <Route path="admin/events/:eventId/inventory" element={<AdminInventory />} />
         </Route>
-        <Route path="*" element={<section className="panel">
-          <h1>Page not found</h1><Link to="/">Explore events</Link>
-        </section>} />
+        <Route path="*" element={<div className="tx-page"><section className="tx-empty">
+          <span className="tx-badge tx-badge-cancelled">404</span>
+          <h1>Page not found</h1>
+          <p>The page you requested does not exist.</p>
+          <Link className="tx-btn" to="/">Explore events</Link>
+        </section></div>} />
       </Route>
     </Routes>
   </BrowserRouter>
