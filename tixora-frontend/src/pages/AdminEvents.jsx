@@ -4,7 +4,7 @@ import { getAdminEvent, getInventory, saveEvent } from '../api/tixora'
 import { ErrorMessage, Feedback, Inventory } from '../components/Feedback'
 import { useResource } from '../hooks/useResource'
 import { useSubmission } from '../hooks/useSubmission'
-import { fromVietnamInput, toVietnamInput } from '../utils/format'
+import { eventStart, toVietnamInput } from '../utils/format'
 import '../styles/transactions.css'
 import '../styles/admin.css'
 
@@ -45,10 +45,9 @@ function EventForm({ event }) {
     submit(async () => {
       const result = await saveEvent(event?.id, {
         ...data,
-        startsAt: savedEvent && data.startsAt === toVietnamInput(savedEvent.startsAt)
-          ? savedEvent.startsAt : fromVietnamInput(data.startsAt),
+        startsAt: eventStart(data.startsAt, savedEvent?.startsAt),
         totalCapacity: Number(data.totalCapacity),
-      })
+      }, savedEvent?.version)
       if (!event) {
         navigate('/admin/events/' + result.id + '/inventory', { state: { created: true }, replace: true })
       } else {
@@ -62,7 +61,11 @@ function EventForm({ event }) {
     <form className="tx-card" onSubmit={handleSubmit} onChange={() => setSaved(false)}>
       <ErrorMessage error={error} />
       {saved && <div className="tx-notice-box tx-notice-success" role="status"><p>Event updated.</p></div>}
-      <fieldset disabled={busy}>
+      {error?.code === 'EVENT_VERSION_CONFLICT' &&
+        <button className="tx-btn secondary" type="button" onClick={() => window.location.reload()}>
+          Discard local edits and reload
+        </button>}
+      <fieldset disabled={busy || error?.code === 'EVENT_VERSION_CONFLICT'}>
         <legend className="visually-hidden">Event information</legend>
         {fields.map(({ name, label, ...attributes }) => {
           const id = 'form-' + name

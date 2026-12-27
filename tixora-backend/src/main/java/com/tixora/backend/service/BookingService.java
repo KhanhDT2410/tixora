@@ -113,6 +113,7 @@ public class BookingService {
         if (hold.getStatus() == ReservationStatus.EXPIRED || !now.isBefore(hold.getExpiresAt()))
             throw new ApiException(ApiErrorCode.RESERVATION_EXPIRED);
         hold.confirm(now);
+        reservations.flush(); // Persist CONFIRMED before the database validates ticket inserts.
         for (short ordinal = 1; ordinal <= hold.getQuantity(); ordinal++)
             tickets.save(new Ticket(UUID.randomUUID(), hold, ordinal));
         outbox.save(new BookingOutbox(UUID.randomUUID(), hold, now));
@@ -124,7 +125,9 @@ public class BookingService {
 
     @Transactional(readOnly = true)
     public MyTicketsResponse myTickets(String owner, int page, int size) {
-        var slice = tickets.findPurchasedByOwner(owner, PageRequest.of(page, size));
+        var pageable = PageRequest.of(page, size);
+        if (pageable.getOffset() > Integer.MAX_VALUE) return new MyTicketsResponse(List.of(), page, size, false);
+        var slice = tickets.findPurchasedByOwner(owner, pageable);
         var items = slice.getContent().stream().map(ticket -> {
             Reservation hold = ticket.getReservation();
             Event event = hold.getEvent();
@@ -138,7 +141,9 @@ public class BookingService {
     @Transactional(readOnly = true)
     public MyReservationsResponse myReservations(String owner, int page, int size) {
         Instant now = now();
-        var slice = reservations.findByOwnerSubOrderByCreatedAtDescIdDesc(owner, PageRequest.of(page, size));
+        var pageable = PageRequest.of(page, size);
+        if (pageable.getOffset() > Integer.MAX_VALUE) return new MyReservationsResponse(List.of(), page, size, false);
+        var slice = reservations.findByOwnerSubOrderByCreatedAtDescIdDesc(owner, pageable);
         var items = slice.getContent().stream()
                 .map(hold -> {
                     ReservationStatus status = hold.getStatus() == ReservationStatus.PENDING

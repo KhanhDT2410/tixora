@@ -65,8 +65,10 @@ public class AdminEventController {
                     + "Start time cannot be changed after the event has started, and any changed start time for an "
                     + "unstarted event must be in the future.")
     public AdminEventResponse update(@Parameter(example = "42") @PathVariable String eventId,
+            @Parameter(description = "Version returned by the last admin read or save.")
+            @RequestParam @Min(0) long version,
             @Valid @RequestBody EventWriteRequest request) {
-        return events.update(EventController.parseEventId(eventId), request);
+        return events.update(EventController.parseEventId(eventId), version, request);
     }
 
     @GetMapping("/{eventId}")

@@ -89,3 +89,7 @@ Run `npm.cmd run build` to verify the production build. Run `scripts/test-backen
 4. With a separate USER, open the first user's checkout URL. Verify access is denied. Create a new hold and cancel it. Create another and let it expire without paying. Check the terminal status, unavailable payment, and inventory release.
 5. As ADMIN, try reducing capacity below allocated tickets and check the validation message. As USER, make an authenticated request near token expiry and verify a Keycloak refresh request precedes the API request. Sign out and reopen a protected route to verify the sign-in prompt.
 6. Open a sold-out event and an event that has started. Verify the detail page explains why tickets cannot be reserved.
+
+## Browser regression checks for event fixes
+
+From `tixora-frontend`, run `npm run dev` and open `/test/review.html` on the local Vite origin. This development-only page uses in-memory routing, a simulated browser clock, mock authentication and mock Fetch responses. It never submits a real reservation. Wait about 16 seconds for PASS or a failure message. The checks cover a 12-second response, an advanced device clock, uncertain reservation recovery after a failed status check, stale admin edits and preservation of fractional seconds. Use the regular application for live identity and integration checks.

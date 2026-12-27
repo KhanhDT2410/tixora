@@ -17,6 +17,11 @@ export function toVietnamInput(value) {
     + parts.hour + ':' + parts.minute + ':' + parts.second
 }
 
+export function eventStart(value, original) {
+  const normalized = value.length === 16 ? value + ':00' : value
+  return original && normalized === toVietnamInput(original) ? original : fromVietnamInput(normalized)
+}
+
 export function fromVietnamInput(value) {
   const local = value.length === 16 ? value + ':00' : value
   const nominalUtc = Date.parse(local + 'Z')

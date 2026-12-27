@@ -59,6 +59,11 @@ export async function request(path, { authenticated = false, body, method = 'GET
     throw new ApiError(response.status, result)
   }
   if (result === null) throw new ApiError(0, { message: 'Tixora returned an unreadable response.' })
+  const serverTime = Date.parse(response.headers.get('X-Server-Time'))
+  if (!timing && Number.isFinite(serverTime)) {
+    const received = performance.now()
+    return { ...result, serverNow: () => serverTime + (performance.now() - received) }
+  }
   if (!timing) return result
   const receivedAt = performance.now()
   return { data: result, receivedAt, roundTrip: receivedAt - sentAt }

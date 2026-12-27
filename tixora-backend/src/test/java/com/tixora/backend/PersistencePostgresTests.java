@@ -115,6 +115,16 @@ class PersistencePostgresTests {
     void enforcesApprovedDatabaseConstraints() {
         Event event = createEvent("Constraints");
         Reservation hold = createHold(event, "owner", (short) 2, NOW);
+        String insert = "INSERT INTO tickets VALUES (gen_random_uuid(), ?, 1)";
+        assertDatabaseRejects("23514", insert, hold.getId());
+        Reservation cancelled = createHold(event, "cancelled", (short) 1, NOW);
+        cancelled.cancel(NOW);
+        reservations.flush();
+        assertDatabaseRejects("23514", insert, cancelled.getId());
+        hold.confirm(NOW);
+        reservations.flush();
+        assertDatabaseRejects("23514", "INSERT INTO tickets VALUES (gen_random_uuid(), ?, 3)", hold.getId());
+        assertDatabaseRejects("23514", "UPDATE reservations SET quantity = 1 WHERE id = ?", hold.getId());
         tickets.saveAndFlush(new Ticket(UUID.randomUUID(), hold, (short) 1));
         outbox.saveAndFlush(new BookingOutbox(UUID.randomUUID(), hold, NOW));
 
@@ -125,7 +135,7 @@ class PersistencePostgresTests {
         assertDatabaseRejects("23505",
                 "INSERT INTO booking_outbox SELECT gen_random_uuid(), reservation_id, created_at, NULL FROM booking_outbox WHERE reservation_id = ?",
                 hold.getId());
-        assertDatabaseRejects("23514", "UPDATE reservations SET status = 'CONFIRMED' WHERE id = ?", hold.getId());
+        assertDatabaseRejects("23514", "UPDATE reservations SET confirmed_at = NULL WHERE id = ?", hold.getId());
         assertDatabaseRejects("23514",
                 "UPDATE reservations SET status = 'CANCELLED', cancelled_at = expires_at WHERE id = ?", hold.getId());
         assertDatabaseRejects("23514", "UPDATE reservations SET expires_at = created_at WHERE id = ?", hold.getId());

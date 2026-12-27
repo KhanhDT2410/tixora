@@ -74,7 +74,7 @@ class BookingConcurrencyPostgresTests {
         String id = event(2);
         var replacement = new EventWriteRequest("Concurrency", "Description", "Location",
                 Instant.now().plusSeconds(3600).toString(), "100", 1);
-        runPair(() -> events.update(Long.parseLong(id), replacement),
+        runPair(() -> events.update(Long.parseLong(id), 0, replacement),
                 () -> booking.create(new ReservationCreateRequest(id, 2), "owner"));
         int capacity = jdbc.queryForObject("SELECT total_capacity FROM events WHERE id = ?", Integer.class, Long.valueOf(id));
         long held = jdbc.queryForObject("SELECT COALESCE(SUM(quantity), 0) FROM reservations WHERE event_id = ? AND status = 'PENDING'", Long.class, Long.valueOf(id));

@@ -12,8 +12,11 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 public record EventWriteRequest(
+        @Pattern(regexp = "[^\\x00]*", message = "Text cannot contain NUL characters.")
         @NotBlank @Size(max = 200) @Schema(example = "Saigon Jazz Night") String name,
+        @Pattern(regexp = "[^\\x00]*", message = "Text cannot contain NUL characters.")
         @NotBlank @Size(max = 2000) @Schema(example = "An evening of live jazz.") String description,
+        @Pattern(regexp = "[^\\x00]*", message = "Text cannot contain NUL characters.")
         @NotBlank @Size(max = 255) @Schema(example = "Ho Chi Minh City") String location,
         @NotNull @Pattern(regexp = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?Z$")
         @Schema(format = "date-time", example = "2027-03-20T12:00:00Z") String startsAt,

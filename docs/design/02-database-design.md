@@ -18,7 +18,7 @@ All columns are `NOT NULL` with no database default unless specified. The applic
 
 | Table | Columns with PostgreSQL type and Java mapping | Keys and row constraints |
 |---|---|---|
-| `events` | `id bigint → Long`; `name varchar(200)`, `description varchar(2000)`, `location varchar(255) → String`; `starts_at`, `created_at`, `updated_at timestamptz → Instant`; `ticket_price_vnd numeric(19,0) → BigDecimal`; `total_capacity integer → Integer` | Identity PK on `id`. Text fields must be nonblank, price positive and finite, capacity positive. Require `updated_at >= created_at`. |
+| `events` | `id bigint → Long`; `name varchar(200)`, `description varchar(2000)`, `location varchar(255) → String`; `starts_at`, `created_at`, `updated_at timestamptz → Instant`; `ticket_price_vnd numeric(19,0) → BigDecimal`; `version bigint` for JPA edit checks, `total_capacity integer → Integer` | Identity PK on `id`. Text fields must be nonblank, price positive and finite, capacity positive. Require `updated_at >= created_at`. |
 | `reservations` | `id uuid → UUID`; `event_id bigint → Long`; `owner_sub text → String`; `quantity smallint → Short`; `unit_price_vnd numeric(19,0) → BigDecimal`; `status varchar(10) → ReservationStatus` by name, default PENDING; `created_at`, `expires_at`, `confirmed_at`, `cancelled_at timestamptz → Instant`, with the last two nullable | PK on `id`. FK to `events.id` with ON DELETE RESTRICT. Nonempty owner, quantity 1–4, positive finite price, status in PENDING/CONFIRMED/CANCELLED/EXPIRED. State and timestamp checks below. |
 | `tickets` | `id uuid`, `reservation_id uuid → UUID`; `ordinal smallint → Short` | PK on `id`. FK to `reservations.id` with ON DELETE RESTRICT. Ordinal 1–4. UNIQUE `(reservation_id, ordinal)`. |
 | `booking_outbox` | `message_id uuid`, `reservation_id uuid → UUID`; `created_at timestamptz → Instant`; nullable `published_at timestamptz → Instant` | PK on `message_id`. UNIQUE `reservation_id`, FK to `reservations.id` with ON DELETE RESTRICT. |
@@ -42,6 +42,7 @@ All columns are `NOT NULL` with no database default unless specified. The applic
 
 ## Transaction-enforced invariants
 
+- Flyway V2 checks existing tickets and rejects inconsistent history before installing triggers. Ticket inserts and changes to reservation or ordinal lock the parent and require CONFIRMED with ordinal at most quantity. Confirmed status and quantity are immutable. Flush the confirmation before inserting tickets in the same transaction.
 - PostgreSQL checks row shape and references. Application services enforce state transitions, ownership, cross-row totals, exact ticket count, and atomic confirmation with one outbox record. Assign all historical associations without cascade removal.
 - Sold is the sum of CONFIRMED quantities. Held is the sum of PENDING quantities with `expires_at > serverTime`. Remaining is capacity minus sold and held. Apply the same sums per owner and event for the four-ticket cap. An overdue PENDING reservation stops counting regardless of scheduler lag.
 - Run inventory mutations at READ COMMITTED. Acquire the event row lock first and the reservation row lock second when needed. Read authoritative state again and take fresh server time after obtaining the relevant locks. Use one time value for each decision. Check event start for new holds only. Existing holds keep their deadline.

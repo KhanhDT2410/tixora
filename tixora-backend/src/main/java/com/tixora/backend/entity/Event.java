@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -42,6 +43,13 @@ public class Event {
 
     @Column(name = "total_capacity", nullable = false)
     private Integer totalCapacity;
+
+    @Version
+    private long version;
+
+    public long getVersion() {
+        return version;
+    }
 
     protected Event() {
     }

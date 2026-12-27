@@ -6,6 +6,8 @@
 
 - Use JSON with camelCase fields. Event IDs are positive decimal strings within the PostgreSQL bigint range. Reservation and ticket IDs are UUID strings. Counts and quantities are JSON integers.
 - Monetary fields are exact VND decimal strings. A unit price matches `[1-9][0-9]{0,18}`. Reject fractional strings, JSON numbers, scientific notation, and out-of-range prices. Totals can need up to 20 digits. Keep them as strings or exact integers in the browser.
+- Public event list and detail responses include a fresh `X-Server-Time` UTC instant after reading the cache or database. The SPA uses elapsed monotonic time from receipt to estimate the event cutoff. Booking checks server time after locking.
+- Reject NUL in event text and search queries with a field-specific 400. History pages whose offset exceeds the JPA integer range return an empty slice.
 - Serialize timestamps in ISO 8601 UTC with a `Z` suffix and up to microsecond precision. The UI interprets admin input and displays dates in Asia/Ho_Chi_Minh. Reservation creation and detail include fresh `serverTime` and `expiresAt`; return effective EXPIRED for overdue PENDING holds.
 - Event listing uses zero-based `page` (default 0) and `size` (default 10, range 1–100), with `{items, page, size, hasNext}`. Sort by `startsAt ASC, id ASC` using numeric event IDs. Pages beyond the results are empty.
 - Use Keycloak directly for registration, login, logout, and refresh. OpenAPI declares `bearerAuth` as HTTP bearer with JWT format. Protected operations document their required role. Public operations declare `security: []`. ADMIN and USER permissions are independent. Take ownership only from the validated token subject.
@@ -22,7 +24,7 @@ Endpoints have no body or query parameters unless specified. Protected endpoints
 | GET `/events/{eventId}` | Public event detail | Valid event ID | 200 EventDetail. 400 VALIDATION_FAILED, 404 EVENT_NOT_FOUND. | AC-06/13/15/22 |
 | GET `/admin/events/{eventId}` | ADMIN. Load authoritative event and inventory for editing. | Valid event ID | 200 AdminEvent from PostgreSQL, with `Cache-Control: no-store`. 400 VALIDATION_FAILED, 404 EVENT_NOT_FOUND. | AC-02/04 |
 | POST `/admin/events` | ADMIN. Create an event. | EventWrite. Start time must be in the future. | 201 AdminEvent with `Location: /api/v1/admin/events/{eventId}`. 400 VALIDATION_FAILED. Each successful submission creates an event. | AC-02/04/05/15/21 |
-| PUT `/admin/events/{eventId}` | ADMIN. Replace all editable fields. | Valid event ID and full EventWrite. Recheck capacity under lock. The future-time check applies to creation. | 200 AdminEvent. 400 VALIDATION_FAILED, 404 EVENT_NOT_FOUND, 409 CAPACITY_BELOW_ALLOCATED, 503 BOOKING_CONTENTION. Repeating the same body requests the same fields and revalidates capacity. | AC-02/04/05/13/20/21 |
+| PUT `/admin/events/{eventId}?version={version}` | ADMIN. Replace all editable fields. | Full EventWrite and the nonnegative `version` from the last admin read or save. Check the version and capacity under lock. A changed start time must be in the future and the event must not have started. | 200 AdminEvent with the resulting version. 400 VALIDATION_FAILED, 404 EVENT_NOT_FOUND, 409 EVENT_VERSION_CONFLICT or CAPACITY_BELOW_ALLOCATED, 503 BOOKING_CONTENTION. Reload stale data and review changes before resubmitting. | AC-02/04/05/13/20/21 |
 | GET `/admin/events/{eventId}/inventory` | ADMIN. Monitor authoritative counts. | Valid event ID | 200 Inventory from PostgreSQL with `Cache-Control: no-store`. 400 VALIDATION_FAILED, 404 EVENT_NOT_FOUND. | AC-02/04/07–12 |
 
 | Schema | Fields |
@@ -31,7 +33,7 @@ Endpoints have no body or query parameters unless specified. Protected endpoints
 | EventSummary | `id, name, location, startsAt, ticketPriceVnd, remainingQuantity, availabilityStatus` |
 | EventDetail | EventSummary plus `description` |
 | EventPage | `items: EventSummary[], page, size, hasNext` |
-| AdminEvent | EventDetail plus `totalCapacity, soldQuantity, heldQuantity` |
+| AdminEvent | EventDetail plus `version, totalCapacity, soldQuantity, heldQuantity` |
 | Inventory | `eventId, totalCapacity, soldQuantity, heldQuantity, remainingQuantity` |
 
 `availabilityStatus` is derived from the same authoritative inventory calculation: AVAILABLE when remaining quantity is positive; TEMPORARILY_UNAVAILABLE when remaining is zero and at least one unexpired PENDING hold exists; otherwise SOLD_OUT. Expired, cancelled, and other non-active reservations are not holds. This is display state, not an additional database column. Public reads use the approved Redis cache. Admin detail and inventory bypass Redis and return current PostgreSQL data. The admin screen can use the public list to find an event, then load the admin detail before editing.
